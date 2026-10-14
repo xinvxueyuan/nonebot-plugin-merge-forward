@@ -1,26 +1,67 @@
 # nonebot-plugin-merge-forward
 
-合并群消息转发工具库（抽取自 [zhenxun_bot](https://github.com/zhenxun-org/zhenxun_bot) 的
-`MessageUtils` 与广播模块）。**纯工具库形态**：不注册任何指令、不监听事件，
-只提供 API 供其他 NoneBot 插件 `import` 调用。
+合并群消息转发工具库（抽取自 [zhenxun_bot](https://github.com/zhenxun-org/zhenxun_bot) 的 `MessageUtils` 与广播模块），提供 OneBot V11 合并转发 node 构造与发送 API，供其他 NoneBot 插件 `import` 调用。
 
-## 安装
+> **纯工具库形态**：不注册任何指令、不监听事件，插件加载零副作用，可直接 `import`
+> 或被 `nonebot.require()` 加载。
+> 核心仅依赖 `nonebot2` + `nonebot-adapter-onebot`；alconna 跨平台增强为可选 extra，
+> 未安装时 `uni` 模块的函数在**调用时**才抛出带安装指引的 `ImportError`。
+
+## 功能
+
+- **不提供任何指令**（`__plugin_meta__.type = "library"`，`usage` 注明「作为工具库被其他插件 import 调用，不提供任何指令」）——功能全部体现为下面导出的 API。
+- V11 核心 API（`nonebot_plugin_merge_forward`）：`to_v11_content`、`build_node`、`build_nodes`、`send_group_forward_msg`、`send_forward`。
+- alconna 增强 API（`nonebot_plugin_merge_forward.uni`，需 `[alconna]` extra）：`alc_forward_msg`、`custom_nodes_to_v11_nodes`、`uni_message_to_v11_list_of_dicts`、`uni_segment_to_v11_segment_dict`。
+- content 归一化：str（CQ 码）/ `Message` / `MessageSegment` / dict / 分段字典列表统一转成 V11 `content` 字段。
+- 图片支持：V11 模式直接传 `MessageSegment.image(...)` 或带 `file` 的 dict；alconna 模式支持 url / base64 / 本地路径（图片、视频通用）。
+- 嵌套转发防死循环：`uni_segment_to_v11_segment_dict` 默认 `max_depth=3`，超深时降级为「[嵌套转发层数过多，内容已省略]」文本。
+
+## 依赖与安装
+
+- 运行依赖：`nonebot2 >= 2.5.0`、`nonebot-adapter-onebot >= 2.4.6`
+- （可选）额外依赖：`nonebot-plugin-alconna >= 0.56.0`（extra `alconna`，跨平台合并消息；未安装时仅 `uni` 模块函数在调用时报错）
+- 本仓库为源码权威（`uv` 工程），其他集成方式：
 
 ```bash
-pip install nonebot-plugin-merge-forward          # 核心（纯 OneBot V11）
-pip install 'nonebot-plugin-merge-forward[alconna]'  # 附 alconna 跨平台增强
+pip install nonebot-plugin-merge-forward              # 核心（纯 OneBot V11）
+pip install 'nonebot-plugin-merge-forward[alconna]'   # 附 alconna 跨平台增强
 ```
 
-本仓库为源码权威（`uv` 工程），直接集成时也可把
-`src/plugins/nonebot_plugin_merge_forward/` 拷入目标工程的 plugins 目录。
+也可以把 `src/plugins/nonebot_plugin_merge_forward/` 拷入目标工程的 plugins 目录。
 
-## 快速开始
+- 安装（宿主以 git 子模块引入）：
+
+```bash
+git submodule add -b main https://github.com/xinvxueyuan/nonebot-plugin-merge-forward.git \
+  vendor/nonebot-plugin-merge-forward
+git -C vendor/nonebot-plugin-merge-forward checkout <钉定的 SHA>
+```
+
+- 宿主 `[tool.nonebot] plugin_dirs` 加一行 `vendor/nonebot-plugin-merge-forward/src/plugins`
+
+## 测试与门禁
+
+```bash
+uv run python -m pytest tests/ -q
+uv run ruff check . && uv run ruff format --check .
+uv run pyright
+```
+
+`tests/test_smoke.py` 为冒烟测试：在 NoneBot 下真实加载插件，覆盖 content 归一化、node 构造、alconna 路径与 `__plugin_meta__` 元数据（共 8 个用例）。首次先 `uv sync --all-groups` 装齐 dev / lint 依赖组。
+
+## 用法示例
 
 ```python
 from nonebot import on_command
-from nonebot_plugin_merge_forward import build_nodes, send_group_forward_msg, send_forward
+from nonebot.adapters.onebot.v11 import Bot, GroupMessageEvent
+from nonebot_plugin_merge_forward import (
+    build_nodes,
+    send_forward,
+    send_group_forward_msg,
+)
 
 matcher = on_command("日报")
+
 
 @matcher.handle()
 async def handle(bot: Bot, event: GroupMessageEvent):
@@ -52,7 +93,7 @@ async def handle(bot: Bot, event: GroupMessageEvent):
 | 函数 | 说明 |
 | --- | --- |
 | `to_v11_content(content)` | 把 str / Message / MessageSegment / dict 归一化为 V11 `content` 字段 |
-| `build_node(content, uin, name)` | 构造单个 V11 node 字典 |
+| `build_node(content, uin, name)` | 构造单个 V11 node 字典（`{"type": "node", "data": {user_id, nickname, content}}`） |
 | `build_nodes(messages, uin, name)` | 批量构造 node 列表 |
 | `send_group_forward_msg(bot, group_id, nodes)` | 发送合并转发到指定群（V11 原生 API） |
 | `send_forward(bot, group_id, messages, uin, name)` | 一步完成：构造 + 发送 |
@@ -70,7 +111,7 @@ async def handle(bot: Bot, event: GroupMessageEvent):
 
 | 本插件 | zhenxun_bot 来源 |
 | --- | --- |
-| `build_node` / `build_nodes` | `MessageUtils.custom_forward_msg` |
+| `build_node` / `build_nodes` | `MessageUtils.custom_forward_msg`（另移植了简化版 `template2forward`） |
 | `send_group_forward_msg` | 广播模块 `_broadcast_forward` 的发送调用 |
 | `alc_forward_msg` | `MessageUtils.alc_forward_msg` |
 | `custom_nodes_to_v11_nodes` 等 | `builtin_plugins/superuser/broadcast/utils.py` |
@@ -83,3 +124,7 @@ async def handle(bot: Bot, event: GroupMessageEvent):
   `nonebot.require()` 或直接 import。
 - 图片支持：V11 模式直接传 `MessageSegment.image(...)` 或带 `file` 的 dict；
   alconna 模式支持 url / base64 / 本地路径。
+
+## 许可
+
+本仓库**未附加**开源许可证，默认**保留所有权利**（All rights reserved）。如需复用请联系作者。
