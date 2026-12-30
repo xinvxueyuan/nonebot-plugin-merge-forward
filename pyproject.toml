@@ -1,6 +1,6 @@
 [project]
 name = "nonebot-plugin-merge-forward"
-version = "0.1.0"
+version = "0.1.1"
 description = "合并群消息转发工具库（抽取自 zhenxun_bot 的 MessageUtils / 广播模块），提供 V11 node 构造与发送 API，供其他插件集成调用"
 keywords = ["nonebot2", "nonebot", "bot", "forward", "merge-forward", "group-message"]
 readme = "README.md"
